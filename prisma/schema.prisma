@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Asset {
+  id              String   @id @default(cuid()) // Auto Generated
+  assetTag        String   @unique
+  qrCode          String?
+  barcode         String?
+  name            String
+  categoryId      String
+  category        Category @relation(fields: [categoryId], references: [id])
+  brand           String?
+  model           String?
+  serialNumber    String?
+  purchaseDate    DateTime
+  purchaseCost    Float
+  supplierId      String?
+  supplier        Supplier? @relation(fields: [supplierId], references: [id])
+  warrantyStart   DateTime?
+  warrantyEnd     DateTime?
+  departmentId    String
+  department      Department @relation(fields: [departmentId], references: [id])
+  officeLocation  String?
+  assignedEmployee String?
+  status          String
+  condition       String?
+  description     String?
+  
+  // File uploads (URLs)
+  photoUrl        String?
+  invoiceUrl      String?
+  warrantyDocUrl  String?
+
+  isArchived      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignments     Assignment[]
+  licenses        SoftwareLicense[]
+  maintenanceRecords MaintenanceRecord[]
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  assets      Asset[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  assets      Asset[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Assignment {
+  id              String   @id @default(cuid())
+  assetId         String
+  asset           Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  action          String   // "Assign", "Return", "Replace", "Transfer"
+  assignedTo      String?
+  previousAssignee String?
+  notes           String?
+  
+  createdAt       DateTime @default(now())
+}
+
+model Supplier {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  company         String?
+  contactPerson   String?
+  email           String?
+  phone           String?
+  website         String?
+  address         String?
+  warrantyContact String?
+  notes           String?
+  
+  assets          Asset[]
+  softwareLicenses SoftwareLicense[]
+  maintenanceRecords MaintenanceRecord[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SoftwareLicense {
+  id              String   @id @default(cuid())
+  product         String
+  version         String?
+  licenseType     String
+  encryptedKey    String
+  seats           Int
+  purchaseDate    DateTime
+  expiryDate      DateTime?
+  renewalCost     Float?
+  notes           String?
+
+  supplierId      String?
+  supplier        Supplier? @relation(fields: [supplierId], references: [id])
+  
+  assets          Asset[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model MaintenanceRecord {
+  id                  String   @id @default(cuid())
+  
+  assetId             String
+  asset               Asset    @relation(fields: [assetId], references: [id])
+  
+  type                String   // Routine, Repair, Upgrade
+  serviceProvider     String   // Internal, External
+  
+  supplierId          String?
+  supplier            Supplier? @relation(fields: [supplierId], references: [id])
+  
+  date                DateTime
+  cost                Float
+  description         String
+  spareParts          String?
+  nextMaintenanceDate DateTime?
+  technician          String?
+  attachmentUrl       String?
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
