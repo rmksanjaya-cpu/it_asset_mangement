@@ -7,6 +7,26 @@ datasource db {
   url      = "file:./dev.db"
 }
 
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         String    @default("OPERATOR") // ADMIN, MANAGER, OPERATOR, AUDITOR, READONLY
+  department   String?
+  avatar       String?
+  isActive     Boolean   @default(true)
+  isDeleted    Boolean   @default(false)
+  deletedAt    DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([email])
+  @@index([role])
+  @@index([isDeleted])
+}
+
 model Asset {
   id              String   @id @default(cuid()) // Auto Generated
   assetTag        String   @unique
@@ -37,33 +57,51 @@ model Asset {
   invoiceUrl      String?
   warrantyDocUrl  String?
 
-  isArchived      Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  isArchived      Boolean   @default(false)
+  isDeleted       Boolean   @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   assignments     Assignment[]
   licenses        SoftwareLicense[]
   maintenanceRecords MaintenanceRecord[]
+  transfers       AssetTransfer[]
+  disposal        AssetDisposal?
+
+  @@index([isDeleted])
+  @@index([status])
+  @@index([isArchived])
 }
 
 model Category {
-  id          String   @id @default(cuid())
-  name        String   @unique
+  id          String    @id @default(cuid())
+  name        String    @unique
   description String?
+  isDeleted   Boolean   @default(false)
+  deletedAt   DateTime?
   assets      Asset[]
   
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isDeleted])
 }
 
 model Department {
-  id          String   @id @default(cuid())
-  name        String   @unique
+  id          String          @id @default(cuid())
+  name        String          @unique
   description String?
+  isDeleted   Boolean         @default(false)
+  deletedAt   DateTime?
   assets      Asset[]
+  transfersFrom AssetTransfer[] @relation("TransfersFrom")
+  transfersTo   AssetTransfer[] @relation("TransfersTo")
   
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([isDeleted])
 }
 
 model Assignment {
@@ -79,8 +117,8 @@ model Assignment {
 }
 
 model Supplier {
-  id              String   @id @default(cuid())
-  name            String   @unique
+  id              String            @id @default(cuid())
+  name            String            @unique
   company         String?
   contactPerson   String?
   email           String?
@@ -89,17 +127,21 @@ model Supplier {
   address         String?
   warrantyContact String?
   notes           String?
+  isDeleted       Boolean           @default(false)
+  deletedAt       DateTime?
   
   assets          Asset[]
   softwareLicenses SoftwareLicense[]
   maintenanceRecords MaintenanceRecord[]
   
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([isDeleted])
 }
 
 model SoftwareLicense {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   product         String
   version         String?
   licenseType     String
@@ -109,14 +151,18 @@ model SoftwareLicense {
   expiryDate      DateTime?
   renewalCost     Float?
   notes           String?
+  isDeleted       Boolean   @default(false)
+  deletedAt       DateTime?
 
   supplierId      String?
   supplier        Supplier? @relation(fields: [supplierId], references: [id])
   
   assets          Asset[]
   
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isDeleted])
 }
 
 model MaintenanceRecord {
@@ -141,4 +187,86 @@ model MaintenanceRecord {
 
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+model AssetTransfer {
+  id               String      @id @default(cuid())
+  
+  assetId          String
+  asset            Asset       @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  
+  fromDepartmentId String?
+  fromDepartment   Department? @relation("TransfersFrom", fields: [fromDepartmentId], references: [id])
+  
+  toDepartmentId   String
+  toDepartment     Department  @relation("TransfersTo", fields: [toDepartmentId], references: [id])
+  
+  fromEmployee     String?
+  toEmployee       String?
+  
+  transferDate     DateTime    @default(now())
+  reason           String
+  approvedBy       String
+  notes            String?
+  
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+}
+
+model AssetDisposal {
+  id              String   @id @default(cuid())
+  
+  assetId         String   @unique
+  asset           Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  
+  disposalType    String   // Sold, Damaged, Lost, Stolen, Donated, Recycled
+  disposalDate    DateTime @default(now())
+  disposalValue   Float    @default(0.0)
+  disposalReason  String
+  approvedBy      String
+  
+  documentUrl     String?  // Evidence document URL
+  documentName    String?  // Original file name
+  notes           String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AppNotification {
+  id          String   @id @default(cuid())
+  type        String   // WARRANTY_EXPIRY, LICENSE_EXPIRY, MAINTENANCE_DUE, ASSET_ASSIGNED, ASSET_RETURNED, ASSET_TRANSFERRED, ASSET_DISPOSED
+  title       String
+  message     String
+  severity    String   // info, warning, danger, success
+  isRead      Boolean  @default(false)
+  link        String?
+  entityType  String?  // Asset, SoftwareLicense, MaintenanceRecord, Assignment
+  entityId    String?
+  dedupeKey   String?  @unique
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  user          String   @default("System Admin")
+  date          DateTime @default(now())
+  module        String   // Assets, Transfers, Disposals, Licenses, Maintenance, Suppliers, Departments, Categories, Assignments, Security, Users
+  action        String   // CREATE, UPDATE, DELETE, ASSIGN, RETURN, TRANSFER, DISPOSE, ARCHIVE, RESTORE, LOGIN, LOGOUT
+  previousValue String?  // JSON serialized prior state
+  newValue      String?  // JSON serialized new state
+  ipAddress     String   @default("127.0.0.1")
+  
+  entityId      String?
+  entityName    String?
+  details       String?
+  
+  createdAt     DateTime @default(now())
+
+  @@index([module])
+  @@index([action])
+  @@index([user])
+  @@index([date])
 }

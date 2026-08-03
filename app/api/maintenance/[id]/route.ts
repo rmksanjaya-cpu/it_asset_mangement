@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "../../../../lib/prisma";
+import { logAuditEvent } from "../../../../lib/audit";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
@@ -29,6 +28,15 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     const body = await request.json();
     const { assetId, type, serviceProvider, supplierId, date, cost, description, spareParts, nextMaintenanceDate, technician, attachmentUrl } = body;
 
+    const previousRecord = await prisma.maintenanceRecord.findUnique({
+      where: { id },
+      include: { asset: true }
+    });
+
+    if (!previousRecord) {
+      return NextResponse.json({ error: "Record not found" }, { status: 404 });
+    }
+
     const record = await prisma.maintenanceRecord.update({
       where: { id },
       data: {
@@ -43,7 +51,19 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         nextMaintenanceDate: nextMaintenanceDate ? new Date(nextMaintenanceDate) : null,
         technician,
         attachmentUrl
-      }
+      },
+      include: { asset: true }
+    });
+
+    await logAuditEvent({
+      req: request,
+      module: "Maintenance",
+      action: "UPDATE",
+      entityId: record.id,
+      entityName: record.asset ? `${record.asset.name} (${record.asset.assetTag})` : record.id,
+      details: `Updated maintenance record for ${record.asset ? record.asset.name : "asset"}`,
+      previousValue: previousRecord,
+      newValue: record,
     });
 
     return NextResponse.json(record);
@@ -53,4 +73,3 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
   }
 }
 
-// OMITTED DELETE purposely as maintenance history must remain permanent.

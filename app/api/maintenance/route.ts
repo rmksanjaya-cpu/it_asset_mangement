@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "../../../lib/prisma";
+import { logAuditEvent } from "../../../lib/audit";
 
 export async function GET() {
   try {
@@ -28,6 +27,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
+    const targetAsset = await prisma.asset.findUnique({ where: { id: assetId } });
+
     const record = await prisma.maintenanceRecord.create({
       data: {
         assetId,
@@ -44,9 +45,20 @@ export async function POST(request: NextRequest) {
       }
     });
 
+    await logAuditEvent({
+      req: request,
+      module: "Maintenance",
+      action: "CREATE",
+      entityId: record.id,
+      entityName: targetAsset ? `${targetAsset.name} (${targetAsset.assetTag})` : record.id,
+      details: `Created ${type} maintenance record for ${targetAsset ? targetAsset.name : "asset"} (Cost: $${parseFloat(cost).toLocaleString()})`,
+      newValue: record,
+    });
+
     return NextResponse.json(record, { status: 201 });
   } catch (error: any) {
     console.error("POST Maintenance error:", error);
     return NextResponse.json({ error: "Failed to create maintenance record" }, { status: 500 });
   }
 }
+

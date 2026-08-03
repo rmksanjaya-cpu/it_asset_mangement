@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../../../lib/prisma";
 import { encrypt } from "../../../lib/encryption";
-
-const prisma = new PrismaClient();
+import { logAuditEvent } from "../../../lib/audit";
+import { validatePayload, LicenseCreateSchema } from "@/lib/validations";
 
 export async function GET() {
   try {
     const licenses = await prisma.softwareLicense.findMany({
+      where: { isDeleted: false },
       include: {
         supplier: { select: { name: true } },
-        _count: { select: { assets: true } }
+        _count: { select: { assets: true } },
       },
-      orderBy: { product: "asc" }
+      orderBy: { product: "asc" },
     });
 
     // Strip encryptedKey from standard GET payload for security
@@ -27,30 +28,59 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { product, version, licenseType, licenseKey, seats, purchaseDate, expiryDate, renewalCost, supplierId, notes } = body;
-
-    if (!product || !licenseType || !licenseKey || !seats || !purchaseDate) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const validation = validatePayload(LicenseCreateSchema, body);
+    if (!validation.success) {
+      return NextResponse.json(
+        { success: false, error: validation.firstError, errors: validation.errors },
+        { status: 422 }
+      );
     }
 
-    const encryptedKey = encrypt(licenseKey);
+    const {
+      product,
+      version,
+      licenseType,
+      key,
+      encryptedKey: rawEncKey,
+      seats,
+      purchaseDate,
+      expiryDate,
+      renewalCost,
+      supplierId,
+      notes,
+    } = validation.data;
+
+    const keyToEncrypt = key || body.licenseKey || "LICENSE-KEY-DEFAULT";
+    const encryptedKey = rawEncKey || encrypt(keyToEncrypt);
 
     const license = await prisma.softwareLicense.create({
-      data: { 
-        product, 
-        version, 
-        licenseType, 
-        encryptedKey, 
-        seats: parseInt(seats), 
-        purchaseDate: new Date(purchaseDate), 
-        expiryDate: expiryDate ? new Date(expiryDate) : null, 
-        renewalCost: renewalCost ? parseFloat(renewalCost) : null, 
-        supplierId: supplierId || null, 
-        notes 
-      }
+      data: {
+        product,
+        version: version || null,
+        licenseType,
+        encryptedKey,
+        seats,
+        purchaseDate,
+        expiryDate: expiryDate || null,
+        renewalCost: renewalCost || null,
+        supplierId: supplierId || null,
+        notes: notes || null,
+        isDeleted: false,
+      },
     });
 
     const { encryptedKey: _, ...sanitized } = license;
+
+    await logAuditEvent({
+      req: request,
+      module: "Licenses",
+      action: "CREATE",
+      entityId: license.id,
+      entityName: `${license.product} ${license.version || ""}`.trim(),
+      details: `Created software license ${license.product} (${license.seats} seats, Type: ${license.licenseType})`,
+      newValue: sanitized,
+    });
+
     return NextResponse.json(sanitized, { status: 201 });
   } catch (error: any) {
     console.error("POST License error:", error);
